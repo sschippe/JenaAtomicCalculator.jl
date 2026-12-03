@@ -137,7 +137,7 @@ export AbstractComputeTheme, AbstractConfigurationRestriction, AbstractConfigura
        PhotoExcitationFluores, PhotoIonization, PhotoIonizationInterference, PhotoIonizationPseudostates, PhotonScattering, PhotoRecombination,
        PhotoRecombinationInterference, PhysicalConstants, Plasma, plus,
        PointNucleus, PrintWarnings, Pulse,
-       QedPetersburg, QedSydney, QedTwoLoop,
+       QedPetersburg, QedPetersburgTwoLoop, QedSydney, QedTwoLoop,
        RacahAlgebra, RacahExpression, Radial, RadialIntegrals, RadialOrbitalsBoth, RadialOrbitalsLarge,
        RadialOrbitalsSmall,
        RadialPotentials, Radiative, RadiativeAuger, RandomPhase, RasAutoSettings, RasCompleteShellPolicy, RasExpansion,
@@ -194,6 +194,7 @@ include("module-Beam.jl")
 include("module-Continuum.jl")
 include("module-RadialIntegrals.jl");   using ..RadialIntegrals
 include("module-HydrogenicIon.jl")
+include("module-QedTwoLoop.jl")
 include("module-InteractionStrength.jl")
 include("module-InteractionStrengthQED.jl")
 include("module-DalgarnoLewis.jl");     using ..DalgarnoLewis
@@ -222,7 +223,6 @@ include("module-LandeZeeman.jl")
 include("module-FormFactor.jl")
 include("module-ReducedDensityMatrix.jl")
 include("module-AlphaVariation.jl")
-include("module-QedTwoLoop.jl")
 include("module-MultipolePolarizibility.jl")
 include("module-DispersionCoefficient.jl")
 include("module-NuclearShielding.jl")

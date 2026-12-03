@@ -5,7 +5,7 @@
 """
 module InteractionStrengthQED
 
-using Printf, ..Basics, ..Bsplines, ..Defaults, ..HydrogenicIon, ..ManyElectron, ..Radial, ..RadialIntegrals, ..Nuclear
+using Printf, ..Basics, ..Bsplines, ..Defaults, ..HydrogenicIon, ..ManyElectron, ..Radial, ..RadialIntegrals, ..Nuclear, ..QedTwoLoop
 
 #                   Z/10       1s_1/2      2p_1/2      2p_3/2      3d_3/2      3d_5/2      2s_1/2        Zi
 const   fez_qed =         [    4.6542     -0.1148      0.1304     -0.0427      0.0408    4.8944   ;   #  10
@@ -75,8 +75,13 @@ function qedLocal(a::Orbital, b::Orbital, nm::Nuclear.Model, qed::ManyElectron.A
                 RadialIntegrals.qedLowFrequency(a, b, nm, grid, qgrid)
     elseif   qed == QedPetersburg()
         # RadialIntegrals.qedUehling(a, b, nm, grid, qgrid)
-        wa = RadialIntegrals.qedUehlingSimple(a, b, pot, grid, qgrid) + 
+        wa = RadialIntegrals.qedUehlingSimple(a, b, pot, grid, qgrid) +
                 InteractionStrengthQED.selfEnergyVolotka(a, b, nm, grid, qgrid)
+    elseif   qed == QedPetersburgTwoLoop()
+        # the QedPetersburg model plus the one-electron two-loop local amplitude of the QedTwoLoop module
+        wa = RadialIntegrals.qedUehlingSimple(a, b, pot, grid, qgrid) +
+                InteractionStrengthQED.selfEnergyVolotka(a, b, nm, grid, qgrid) +
+                QedTwoLoop.qedLocalAmplitude(a, b, nm, grid)
     else    error("stop a")
     end
     return( wa )

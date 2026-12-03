@@ -8,7 +8,7 @@ module ManyElectron
 
 using   ..Basics, ..Defaults,  ..Radial
 export  AsfSettings, CsfR, Basis, Level, Multiplet, 
-        AbstractQedModel, NoneQed, QedPetersburg, QedSydney, LSjjSettings
+        AbstractQedModel, NoneQed, QedPetersburg, QedPetersburgTwoLoop, QedSydney, LSjjSettings
 
 
 
@@ -30,11 +30,18 @@ export  AsfSettings, CsfR, Basis, Level, Multiplet,
         generic fit (not yet re-derived from Rci-Q's tables) -- treat results for those orbitals, and for
         Z<20 (outside Rci-Q's stated fit range), with more caution than 1s in the verified range.
 
-    + struct NoneQed               
+    + struct QedPetersburgTwoLoop
+    ... to estimate the QED corrections as the QedPetersburg model plus the one-electron two-loop
+        correction (SESE, SVPE, SEVP, VPVP) from the QedTwoLoop module: tabulated all-order
+        hydrogen-like reference values rescaled by the damped-overlap ratio; the ratio-estimated
+        pieces and their bands are documented in that module's STATUS block.
+
+    + struct NoneQed
     ... No QED estimates are included into the computations.
 """
 abstract type  AbstractQedModel                      end
 struct         QedPetersburg  <:  AbstractQedModel   end
+struct         QedPetersburgTwoLoop <:  AbstractQedModel   end
 struct         QedSydney      <:  AbstractQedModel   end
 struct         NoneQed        <:  AbstractQedModel   end
 
@@ -153,8 +160,8 @@ end
     
     + eeInteractionCI      ::AbstractEeInteraction  ... Specify the e-e interaction to be included into the 
                                                         CI computations.
-    + qedModel             ::AbstractQedModel       ... model for estimating QED corrections {NoneQed(), 
-                                                        QedPetersburg(), QedSydney()}.
+    + qedModel             ::AbstractQedModel       ... model for estimating QED corrections {NoneQed(),
+                                                        QedPetersburg(), QedPetersburgTwoLoop(), QedSydney()}.
     + jjLS                 ::LSjjSettings           ... settings to control a jj-LS transformation of atomic 
                                                         level, if requested.
     + levelSelectionCI     ::LevelSelection         ... Specifies the selected levels, if any.

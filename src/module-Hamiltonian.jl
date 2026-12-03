@@ -305,7 +305,7 @@ function setupMatrix(sym::LevelSymmetry, basis::Basis, nm::Nuclear.Model, grid::
 
     # Generate an effective nuclear charge Z(r) on the given grid to add QED contributions, if requested
     potential = Nuclear.nuclearPotential(nm, grid)
-    if  settings.qedModel in [QedPetersburg(), QedSydney()]    
+    if  settings.qedModel in [QedPetersburg(), QedPetersburgTwoLoop(), QedSydney()]
         meanPot = potential
         # meanPot = compute("radial potential: Dirac-Fock-Slater", grid, basis)
         # meanPot = Basics.add(potential, meanPot)   
@@ -580,7 +580,7 @@ function setupMatrixKinkAware(sym::LevelSymmetry, basis::Basis, nm::Nuclear.Mode
 
     # Generate an effective nuclear charge Z(r) on the given grid to add QED contributions, if requested
     potential = Nuclear.nuclearPotential(nm, grid)
-    if  settings.qedModel in [QedPetersburg(), QedSydney()]
+    if  settings.qedModel in [QedPetersburg(), QedPetersburgTwoLoop(), QedSydney()]
         meanPot = potential
     end
 

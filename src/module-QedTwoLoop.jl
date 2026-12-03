@@ -243,6 +243,22 @@ end
 #####  Compute methods  #####
 
 """
+`QedTwoLoop.qedLocalAmplitude(a::Radial.Orbital, b::Radial.Orbital, nm::Nuclear.Model, grid::Radial.Grid)`
+    ... the local two-loop QED amplitude for an orbital pair, as consumed by the in-CI model
+        QedPetersburgTwoLoop: subshell-diagonal by design (0 for different subshells, the same
+        documented approximation as the one-loop model potentials). It is the total per-orbital
+        two-loop amplitude of twoLoopAmplitude, whose bands are not part of the in-CI model and
+        must be carried by the caller.  A Float64 is returned.
+"""
+function qedLocalAmplitude(a::Radial.Orbital, b::Radial.Orbital, nm::Nuclear.Model, grid::Radial.Grid)
+    if  a.subshell != b.subshell   return( 0. )   end
+    ovl = hydrogenicOverlaps(nm, grid)
+    wa, band = twoLoopAmplitude(a, nm, grid, ovl)
+    return( wa )
+end
+
+
+"""
 `QedTwoLoop.computeOutcomes(multiplet::ManyElectron.Multiplet, nm::Nuclear.Model, grid::Radial.Grid,
                             settings::QedTwoLoop.Settings;  output::Bool=true)`
     ... compute the occupation-weighted two-loop QED shifts for the selected levels of a multiplet:

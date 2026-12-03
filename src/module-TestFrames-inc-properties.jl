@@ -856,6 +856,50 @@ function testModule_QedTwoLoop(; short::Bool=true)
         end
     end
 
+    # IN-CI MODEL (QedPetersburgTwoLoop). (a) Its CI shift against the one-loop model is the occupation times the
+    # one-electron two-loop amplitude, exactly as for the post-hoc route: He-like 1s^2 gives 2 x, H-like 1s gives 1 x.
+    for  (configs, factor) in [([Configuration("1s")], 1), ([Configuration("1s^2")], 2)]
+        mpX  = SelfConsistent.performSCF(configs, nm10, grid, AsfSettings(); printout=false)
+        bX   = mpX.levels[1].basis
+        sh1  = Subshell("1s_1/2")
+        wq   = Q2L.qedLocalAmplitude(bX.orbitals[sh1], bX.orbitals[sh1], nm10, grid)
+        mpP  = redirect_stdout(devnull) do
+            Hamiltonian.performCI(bX, nm10, grid, AsfSettings(AsfSettings(); qedModel=QedPetersburg()); printout=false)
+        end
+        mpPT = redirect_stdout(devnull) do
+            Hamiltonian.performCI(bX, nm10, grid, AsfSettings(AsfSettings(); qedModel=QedPetersburgTwoLoop()); printout=false)
+        end
+        dd   = mpPT.levels[1].energy - mpP.levels[1].energy
+        # ABSOLUTE tolerance, because the shift (~7e-7 Ha) is a difference of two level energies of ~50 Ha, whose
+        # spacing of doubles is ~7e-15 Ha: measured 03-Dec-2026, the two sides agree to 8e-16 Ha (H-like) and 8e-15 Ha
+        # (He-like). 1e-13 Ha is ~10x above that floor and ~6e6x below the 6e-7 Ha a wrong occupation factor would cost.
+        if  abs(dd - factor*wq) > 1.0e-13
+            success = false
+            println("** the in-CI two-loop shift $dd is not $factor x the one-electron amplitude $wq for $(configs[1])")
+        end
+    end
+    # (b) On a block with real CSF mixing (Be-like 2s^2 / 2p^2, Z = 54) the in-CI shift and the post-hoc shift differ
+    # only at second order in the CSF-to-CSF spread of the two-loop term, because that term moves the 2s^2 and 2p^2
+    # diagonals by different amounts and so slightly changes the mixing. Measured 03-Dec-2026: 6e-15 Ha for the pure
+    # J = 1 level, up to 2.1e-9 Ha for the mixed J = 0 levels; the bound 1e-7 Ha sits ~50x above the largest.
+    nmB  = Nuclear.Model(54.0)
+    mpB0 = SelfConsistent.performSCF([Configuration("[He] 2s^2"), Configuration("[He] 2p^2")], nmB, grid, AsfSettings(); printout=false)
+    bB   = mpB0.levels[1].basis
+    mpBP = redirect_stdout(devnull) do
+        Hamiltonian.performCI(bB, nmB, grid, AsfSettings(AsfSettings(); qedModel=QedPetersburg()); printout=false)
+    end
+    mpBT = redirect_stdout(devnull) do
+        Hamiltonian.performCI(bB, nmB, grid, AsfSettings(AsfSettings(); qedModel=QedPetersburgTwoLoop()); printout=false)
+    end
+    ocB  = Q2L.computeOutcomes(mpBP, nmB, grid, Q2L.Settings(); output=false)
+    for  i = 1:length(mpBP.levels)
+        ddB = mpBT.levels[i].energy - mpBP.levels[i].energy
+        if  abs(ddB - ocB[i].delta2loop) > 1.0e-7
+            success = false
+            println("** level $i: in-CI two-loop shift $ddB and post-hoc shift $(ocB[i].delta2loop) differ by more than 1e-7 Ha")
+        end
+    end
+
     # GUARD: the 2s table starts at Z = 20; a request below the range must raise, not extrapolate.
     try
         nm5  = Nuclear.Model(5.0)
@@ -871,7 +915,7 @@ function testModule_QedTwoLoop(; short::Bool=true)
 
     Defaults.setDefaults("print summary: close", "")
     printTest, iostream = Defaults.getDefaults("test flag/stream")
-    println(iostream, "Cited benchmarks (U 1s two-loop total, Bi 2p-2s SESE+SVPE), occupation law and Z-range guard for QedTwoLoop.")
+    println(iostream, "Cited benchmarks (U 1s two-loop total, Bi 2p-2s SESE+SVPE), occupation law, in-CI model against post-hoc route, and Z-range guard for QedTwoLoop.")
     testPrint("testModule_QedTwoLoop()::", success)
     return( success )
 end

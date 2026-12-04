@@ -196,6 +196,7 @@ include("module-RadialIntegrals.jl");   using ..RadialIntegrals
 include("module-HydrogenicIon.jl")
 include("module-InteractionStrength.jl")
 include("module-InteractionStrengthQED.jl")
+include("module-QedFurry.jl");          using ..QedFurry
 include("module-DalgarnoLewis.jl");     using ..DalgarnoLewis
 include("module-RandomPhase.jl");       using ..RandomPhase
 include("module-Hamiltonian.jl");       using ..Hamiltonian

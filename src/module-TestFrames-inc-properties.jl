@@ -1836,3 +1836,185 @@ function testModule_SuperGroup(; short::Bool=true)
     testPrint("testModule_SuperGroup()::", success)
     return(success)
 end
+
+
+"""
+`TestFrames.testModule_QedFurry(; short::Bool=true)`
+    ... tests the bound-electron propagator of the module `JAC.QedFurry`.  The checks are LAWS, not absolute
+        values: the matrix identity of the Galerkin problem, the agreement of the coordinate (grid-quadrature)
+        route with the eigenvector-algebra route, the agreement of the B-spline spectrum and propagator with the
+        ANALYTIC hydrogenic ones of the point nucleus, and grid convergence.  No literature number is asserted.
+
+        CONVENTION NOTES.  (i) The JAC B-spline Dirac eigenvalues are (E - m c^2) in atomic units: a free
+        electron sits at 0, the bound states are negative, the box continuum starts just above 0, and the
+        negative-energy branch lies far below -m c^2.  (ii) The analytic HydrogenicIon radial functions carry
+        the OPPOSITE small-component sign for kappa = -1 (the large components agree to 1e-7 while the small
+        components are exact negatives); the analytic small components are sign-aligned to the box convention
+        before the analytic comparison.
+"""
+function testModule_QedFurry(; short::Bool=true)
+    Defaults.setDefaults("print summary: open", "test-QedFurry-new.sum")
+    printstyled("\n\nTest the module  QedFurry  ... \n", color=:cyan)
+    success = true
+
+    QEDF   = JenaAtomicCalculator.QedFurry
+    HYD    = JenaAtomicCalculator.HydrogenicIon
+    BPL    = JenaAtomicCalculator.Bsplines
+
+    Z      = 10.0
+    kappa  = -1
+    sh     = Subshell(1, kappa)
+    grid   = Radial.Grid(true)
+    pot    = redirect_stdout(devnull) do
+        Nuclear.pointNucleus(Z, grid)
+    end
+    prim   = BPL.generatePrimitives(grid)
+    stor   = Dict{String,Array{Float64,2}}()
+    g0     = redirect_stdout(devnull) do
+        QEDF.g0Build(kappa, pot, prim, stor)
+    end
+
+    Ak  = g0.A[g0.keep, g0.keep]
+    Bk  = g0.B[g0.keep, g0.keep]
+    w   = grid.wr
+
+    # The POSITIVE-branch bound states: the negative values above -m c^2.  The box continuum starts at 0, so
+    # the window (-0.99 c^2, -1e-8) isolates them.  (Measured 04.12.2026 on the standard grid: 21 bound states
+    # for Z = 10, kappa = -1.)
+    c2   = Defaults.getDefaults("speed of light: c")^2
+    idxB = findall( (g0.values .> -0.99*c2) .& (g0.values .< -1.0e-8) )
+    if  length(idxB) < 8
+        success = false
+        println("** the box shows only $(length(idxB)) bound states for kappa = -1, Z = $Z -- too few to test")
+    end
+
+    # LAW 1: (E B - A) G(E) = B  at several E off the spectrum (equivalently (A - E B) G = -B).  This is the
+    # spectral theorem of the generalized problem; the residual must stay at eigensolver precision, not grid
+    # precision.  (Measured residuals 3e-10 to 7e-9 on the standard grid, Z = 10.)
+    for  E in [-4.3, -1.0, 0.5, 50.0]
+        G  = QEDF.g0Matrix(g0, E)
+        rL = maximum(abs.((Ak - E*Bk)*G + Bk)) / maximum(abs.(Bk))
+        if  rL > 1.0e-7
+            success = false
+            println("** identity (E B - A) G = B fails at E = $E:  residual $rL")   end
+    end
+
+    # radial overlap of two grid pairs (L, S) and (L2, S2) on the quadrature weights
+    ovl(L, S, L2, S2) = sum( w .* L .* L2 ) + sum( w .* S .* S2 )
+
+    # LAW 2: the coordinate (grid-quadrature) route agrees with the eigenvector-algebra route, <f|G|g> = f' B G g,
+    # for test functions that are NOT eigenstates (linear combinations of bound states), at an E in a gap.  The
+    # two routes share no code path below the eigensolver.
+    P, Q = QEDF.g0OrbitalArrays(g0, sh)
+    E    = 0.5 * (g0.values[idxB[2]] + g0.values[idxB[3]])
+    G    = QEDF.g0Matrix(g0, E)
+    cf   = (1.0, 0.5);    cg = (1.0, 0.7)
+    vf   = cf[1]*g0.vectors[idxB[1]] + cf[2]*g0.vectors[idxB[2]]
+    vg   = cg[1]*g0.vectors[idxB[2]] + cg[2]*g0.vectors[idxB[3]]
+    Lf   = cf[1]*P[:,idxB[1]] + cf[2]*P[:,idxB[2]];   Sf = cf[1]*Q[:,idxB[1]] + cf[2]*Q[:,idxB[2]]
+    Lg   = cg[1]*P[:,idxB[2]] + cg[2]*P[:,idxB[3]];   Sg = cg[1]*Q[:,idxB[2]] + cg[2]*Q[:,idxB[3]]
+    x    = QEDF.g0MatrixElementGrid(g0, E, Lf, Sf, Lg, Sg, P, Q)
+    y    = vf[g0.keep]' * Bk * G * vg[g0.keep]
+    if  !isfinite(real(x))  ||  abs(y) < 1.0e-30
+        success = false
+        println("** grid route $x vs algebra route $y is not usable at E = $E")
+    else
+        rel = abs(x - y) / abs(y)
+        if  rel > 1.0e-9
+            success = false
+            println("** grid/algebra route disagree by $rel at E = $E")   end
+    end
+
+    # LAW 3: the B-spline spectrum and propagator of the well-resolved bound states equal the ANALYTIC
+    # hydrogenic ones.  (a) The four lowest bound-state energies agree with the Dirac formula.  (b) The
+    # propagator matrix elements, with both spectral sums truncated to the same four states, agree; the analytic
+    # small components are sign-aligned first (see the convention note in the docstring).
+    hgen(f) = redirect_stdout(devnull) do
+        f()
+    end
+    ean = [ hgen(() -> HYD.energy(Subshell(n, kappa), Z))  for  n in 1:4 ]
+    for  k in 1:4
+        dev = abs(g0.values[idxB[k]] - ean[k])
+        if  dev > 5.0e-4
+            success = false
+            println("** bound state $k: box energy $(g0.values[idxB[k]]) vs analytic $(ean[k]) deviates by $dev Ha")
+        end
+    end
+    Pan = [ hgen(() -> HYD.radialOrbital(Subshell(n, kappa), Z, grid))[1]  for  n in 1:4 ]
+    Qan = [ hgen(() -> HYD.radialOrbital(Subshell(n, kappa), Z, grid))[2]  for  n in 1:4 ]
+    if  sum(w .* Q[:,idxB[1]] .* Qan[1]) < 0
+        Qan = [ -q  for  q in Qan ]
+    end
+    E    = 0.5 * (g0.values[idxB[3]] + g0.values[idxB[4]])
+    for  (a, b) in [(idxB[1], idxB[1]), (idxB[2], idxB[2]), (idxB[1], idxB[2])]
+        xs = 0.0
+        for  n in 1:4
+            xs += ovl(P[:,a], Q[:,a], Pan[n], Qan[n]) * ovl(P[:,b], Q[:,b], Pan[n], Qan[n]) / (E - ean[n])
+        end
+        yb = 0.0
+        for  n in 1:4
+            yb += ovl(P[:,a], Q[:,a], P[:,idxB[n]], Q[:,idxB[n]]) * ovl(P[:,b], Q[:,b], P[:,idxB[n]], Q[:,idxB[n]]) / (E - g0.values[idxB[n]])
+        end
+        if  abs(yb) < 1.0e-30
+            success = false
+            println("** analytic sum $xs vs B-spline sum $yb is not usable at E = $E")
+            continue
+        end
+        # diagonal elements are O(0.02 Ha^-1) and checked relatively; the off-diagonal one is a difference of
+        # O(1e-3) terms and is checked absolutely
+        if  a == b
+            if  abs(xs - yb) / abs(yb) > 1.0e-5
+                success = false
+                println("** B-spline propagator differs from the analytic hydrogenic one by " *
+                         "$(abs(xs - yb) / abs(yb)) for states $a, $b")
+            end
+        elseif  abs(xs - yb) > 5.0e-4
+            success = false
+            println("** B-spline propagator off-diagonal differs from the analytic one by $(abs(xs - yb)) " *
+                     "for states $a, $b")
+        end
+    end
+
+    # LAW 4: grid convergence.  On a grid twice as fine (h, hp halved, same box) the LAW-3b (1,1) quantity at a
+    # matched E moves only at the grid-accuracy level.
+    if  short
+        # The copy-constructor of Radial.Grid does NOT re-mesh from an h override alone (measured 04.12.2026:
+        # same point count, corrupted spectrum), so the fine grid is built from scratch with the same rnt and
+        # rbox and h halved.
+        grid2  = Radial.Grid(grid, rnt = grid.rnt, h = 0.5*grid.h, hp = grid.hp, rbox = grid.r[end])
+        pot2   = redirect_stdout(devnull) do
+            Nuclear.pointNucleus(Z, grid2)
+        end
+        prim2  = BPL.generatePrimitives(grid2)
+        stor2  = Dict{String,Array{Float64,2}}()
+        g02    = redirect_stdout(devnull) do
+            QEDF.g0Build(kappa, pot2, prim2, stor2)
+        end
+        idxB2  = findall( (g02.values .> -0.99*c2) .& (g02.values .< -1.0e-8) )
+        P2, Q2 = QEDF.g0OrbitalArrays(g02, sh)
+        w2     = grid2.wr
+        ovl2(L, S, L2, S2) = sum( w2 .* L .* L2 ) + sum( w2 .* S .* S2 )
+        E2     = 0.5 * (g02.values[idxB2[3]] + g02.values[idxB2[4]])
+        y2 = 0.0
+        for  n in 1:4
+            y2 += ovl2(P2[:,idxB2[1]], Q2[:,idxB2[1]], P2[:,idxB2[n]], Q2[:,idxB2[n]])^2 / (E2 - g02.values[idxB2[n]])
+        end
+        y1 = 0.0
+        for  n in 1:4
+            y1 += ovl(P[:,idxB[1]], Q[:,idxB[1]], P[:,idxB[n]], Q[:,idxB[n]])^2 / (E2 - g0.values[idxB[n]])
+        end
+        if  abs(y1) < 1.0e-30
+            success = false
+            println("** grid-convergence reference $y1 is not usable")
+        else
+            rel = abs(y2 - y1) / abs(y1)
+            if  rel > 1.0e-3
+                success = false
+                println("** the (1,1) bound propagator moves by $rel under a 2x grid refinement")   end
+        end
+    end
+
+    Defaults.setDefaults("print summary: close", "")
+    testPrint("testModule_QedFurry()::", success)
+    return(success)
+end

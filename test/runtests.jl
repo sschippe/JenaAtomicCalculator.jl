@@ -322,6 +322,7 @@ end
         @test TestFrames.testModule_ExportVamdc()
         @test TestFrames.testModule_SpinAngularTables()
         @test TestFrames.testModule_InteractionStrengthQED()
+        @test TestFrames.testModule_QedFurry()
     end
 
 end

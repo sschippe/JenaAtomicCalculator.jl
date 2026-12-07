@@ -1840,10 +1840,14 @@ end
 
 """
 `TestFrames.testModule_QedFurry(; short::Bool=true)`
-    ... tests the bound-electron propagator of the module `JAC.QedFurry`.  The checks are LAWS, not absolute
-        values: the matrix identity of the Galerkin problem, the agreement of the coordinate (grid-quadrature)
+    ... tests the Furry-picture building blocks of the module `JAC.QedFurry`: the bound-electron propagator
+        (LAW 1-4: the matrix identity of the Galerkin problem, the agreement of the coordinate (grid-quadrature)
         route with the eigenvector-algebra route, the agreement of the B-spline spectrum and propagator with the
-        ANALYTIC hydrogenic ones of the point nucleus, and grid convergence.  No literature number is asserted.
+        ANALYTIC hydrogenic ones of the point nucleus, and grid convergence) and the renormalized free
+        self-energy and vertex of Yerokhin-Shabaev PRA 60, 800 (1999) (LAW 5-9: the Ward-identity tensor
+        structure with exactly vanishing D and (H1-H2) corrections, the on-shell limits, the crossing relations,
+        the q^2 = 0 closed forms of the C-integrals, and the Gauss-Legendre saturation).  No literature number
+        is asserted; the U-1s per-term digits are anchored in step 3.
 
         CONVENTION NOTES.  (i) The JAC B-spline Dirac eigenvalues are (E - m c^2) in atomic units: a free
         electron sits at 0, the bound states are negative, the box continuum starts just above 0, and the
@@ -2011,6 +2015,119 @@ function testModule_QedFurry(; short::Bool=true)
             if  rel > 1.0e-3
                 success = false
                 println("** the (1,1) bound propagator moves by $rel under a 2x grid refinement")   end
+        end
+    end
+
+
+    # ------------------------------------------------------------------
+    # Free QED building blocks (step 2): LAW 5-9
+    # ------------------------------------------------------------------
+
+    # LAW 5: the Ward identity  q_mu Gamma_R^mu(p',p) = Sigma_R(p) - Sigma_R(p')  for the
+    # UV-finite remainders of the source, at arbitrary off-shell four-momenta in the physical
+    # region (pbar^2 and pbar'^2 below m^2).  The configurations cover every spatial direction:
+    # the first GAM-matrix block of this module carried a broken gamma^2/gamma^3 pair, under
+    # which the identity held in the xy-plane and failed by O(1e-3) for any z component --
+    # the direction coverage is what exposed it (see the WARD IDENTITY note in the module).
+    # Tolerance 1e-8 (GL quadrature with ngl = 200 per subinterval; measured residuals
+    # <= 2e-18, 07.12.2026).
+    for  (eps, px, py, pz, epsp, ppx, ppy, ppz) in [
+            (1.1,  0.6,  0.0,  0.0, 0.9,  0.3,  0.0,  0.0),
+            (1.1,  0.0,  0.6,  0.0, 0.9,  0.0,  0.3,  0.0),
+            (1.1,  0.0,  0.0,  0.6, 0.9,  0.0,  0.0,  0.3),
+            (1.1,  0.5,  0.3,  0.0, 0.9,  0.3,  0.1,  0.0),
+            (1.1,  0.0,  0.5,  0.3, 0.9,  0.0,  0.3,  0.1),
+            (1.1,  0.5,  0.3,  0.1, 0.9,  0.3,  0.1,  0.1),
+            (0.8,  0.3,  0.3,  0.3, 1.3,  1.1,  0.0,  0.0),
+            (0.95, 0.4,  0.2,  0.1, 1.15, 0.5,  0.3,  0.2) ]
+        p2  = eps*eps  - px*px - py*py - pz*pz
+        p2p = epsp*epsp - ppx*ppx - ppy*ppy - ppz*ppz
+        if  p2 > 1.0  ||  p2p > 1.0
+            success = false
+            println("** LAW 5 configuration ($eps, $px, $py, $pz) / ($epsp, $ppx, $ppy, $ppz) left the physical region")
+            continue
+        end
+        R  = QEDF.wardResidual(eps, px, py, pz, epsp, ppx, ppy, ppz)
+        sc = maximum(abs.(R))
+        if  sc > 1.0e-8
+            success = false
+            println("** Ward-identity residual $sc for (eps, p) = ($eps, $px, $py, $pz), (epsp, pp) = ($epsp, $ppx, $ppy, $ppz)")
+        end
+    end
+
+
+    # LAW 6: the on-shell limits of the self-energy, a(rho -> 0) -> 2m, b(rho -> 0) -> -2,
+    # and C24 at q^2 = 0 (then 1 - y(1-y) q^2/m^2 = 1 and the integral vanishes).
+    a0, b0 = QEDF.freeSigmaAB(1.0, 0.0)
+    if  abs(a0 - 2.0) > 1.0e-12  ||  abs(b0 + 2.0) > 1.0e-12
+        success = false
+        println("** on-shell self-energy limits a = $a0, b = $b0 deviate from (2, -2)")
+    end
+    # and the on-shell combination a + b*m vanishes at a near-shell point (approached from
+    # below the shell, where rho > 0 and the approach is 2 rho |ln rho| ~ 1e-8)
+    an, bn = QEDF.freeSigmaAB(1.0 - 1.0e-9, 0.0)
+    if  abs(an + bn*1.0) > 1.0e-7
+        success = false
+        println("** on-shell combination a + b = $(an + bn) at rho = 2e-9 does not vanish")
+    end
+    C24 = QEDF.freeVertexC(1.0, 0.4, 1.0, 0.4, 1.0)[7]
+    if  abs(C24) > 1.0e-12
+        success = false
+        println("** C24 at q^2 = 0 is $C24, should vanish")
+    end
+
+    # LAW 7: the crossing relations of the C-integrals under (p, eps) <-> (p', eps'):
+    # C0, C23, C24 are symmetric, while C11(p',p) = C12(p,p') and C21(p',p) = C22(p,p').
+    (C0a, C11a, C12a, C21a, C22a, C23a, C24a) = QEDF.freeVertexC(1.1, 0.7, 0.9, 0.4, -0.3)
+    (C0b, C11b, C12b, C21b, C22b, C23b, C24b) = QEDF.freeVertexC(0.9, 0.4, 1.1, 0.7, -0.3)
+    cross = max(abs(C0a - C0b), abs(C23a - C23b), abs(C24a - C24b),
+                abs(C11a - C12b), abs(C21a - C22b))
+    sc    = max(abs(C0a), abs(C11a), abs(C12a), abs(C21a), abs(C22a), abs(C23a), abs(C24a), 1.0e-30)
+    if  cross/sc > 1.0e-9
+        success = false
+        println("** crossing relations of the C-integrals violated by $(cross/sc)")
+    end
+
+    # LAW 8: the C-integrals at q^2 = 0 (p' = p, xi = 1).  Then Df and Y are y-independent
+    # (Df = pbar^2, Y = rho = (m^2 - pbar^2)/pbar^2) and all seven integrals close:
+    #   C0 = -l/pbar^2,  C11 = C12 = (1 - rho l)/(2 pbar^2),  C21 = C22 = Hq/(3 pbar^2),
+    #   C23 = Hq/(6 pbar^2),  C24 = 0,   with l = ln(1 + 1/rho) and Hq = -1/2 + rho - rho^2 l.
+    # This pins the freeVertexC quadrature (interval splitting, logarithmic branch handling)
+    # independently of the vertex coefficients.  The three points cover pbar^2 in (0, m^2),
+    # pbar^2 < 0 (timelike off-shell) and pbar^2 > m^2 (complex branch, 1 + 1/rho < 0).
+    for  (eps, p) in [(1.1, 0.5), (0.9, 1.3), (1.4, 0.3)]
+        pbar2 = eps*eps - p*p
+        rho   = (1.0 - pbar2)/pbar2
+        l     = log(Complex(1.0 + 1.0/rho))
+        Hq    = -0.5 + rho - rho*rho*l
+        Cv    = QEDF.freeVertexC(eps, p, eps, p, 1.0)
+        ref   = (-l/pbar2, (1.0 - rho*l)/(2.0*pbar2), (1.0 - rho*l)/(2.0*pbar2),
+                 Hq/(3.0*pbar2), Hq/(3.0*pbar2), Hq/(6.0*pbar2), 0.0im)
+        scl   = maximum([abs.(Cv)...; abs.(ref)...])
+        dev   = maximum(abs.([Cv[1]-ref[1], Cv[2]-ref[2], Cv[3]-ref[3], Cv[4]-ref[4],
+                              Cv[5]-ref[5], Cv[6]-ref[6], Cv[7]-ref[7]]))
+        if  dev/scl > 1.0e-10
+            success = false
+            println("** q^2 = 0 C-integrals deviate from the closed forms by $(dev/scl) at (eps, p) = ($eps, $p)")
+        end
+    end
+
+    # LAW 9: Gauss-Legendre saturation in ngl: ngl = 200 must agree with ngl = 100 for a
+    # smooth configuration and for one carrying the interior Y = 0 logarithmic singularity
+    # (the interval-splitting path).  The tolerance is 1e-4 relative: at an endpoint
+    # logarithmic singularity Gauss-Legendre converges algebraically, and the measured
+    # 100->200 movement is 1.9e-5 (07.12.2026); the ngl = 200 value itself is good to ~1e-6,
+    # which is far below the step-3 anchor tolerances.
+    for  (eps, p, epsp, pp, xi) in [(1.1, 0.7, 0.9, 0.4, -0.3), (1.1, 0.3, 1.0, 0.7, 0.0)]
+        Cv200 = QEDF.freeVertexC(eps, p, epsp, pp, xi; ngl = 200)
+        Cv100 = QEDF.freeVertexC(eps, p, epsp, pp, xi; ngl = 100)
+        scl   = maximum([abs.(Cv200)...; abs.(Cv100)...; 1.0e-30])
+        dev   = maximum(abs.([Cv200[1]-Cv100[1], Cv200[2]-Cv100[2], Cv200[3]-Cv100[3],
+                              Cv200[4]-Cv100[4], Cv200[5]-Cv100[5], Cv200[6]-Cv100[6],
+                              Cv200[7]-Cv100[7]]))
+        if  dev/scl > 1.0e-4
+            success = false
+            println("** C-integrals move by $(dev/scl) from ngl = 100 to ngl = 200 at ($eps, $p, $epsp, $pp, $xi)")
         end
     end
 
